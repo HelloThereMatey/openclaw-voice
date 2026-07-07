@@ -30,6 +30,8 @@ from .vad import VoiceActivityDetector
 from .auth import token_manager, load_keys_from_env, APIKey
 from .text_utils import clean_for_speech
 
+from dotenv import load_dotenv
+load_dotenv()  # Load .env before Settings init
 
 class Settings(BaseSettings):
     """Server configuration."""
@@ -109,6 +111,9 @@ async def startup():
     # Auto-detect OpenClaw gateway
     gateway_url = settings.openclaw_gateway_url or os.getenv("OPENCLAW_GATEWAY_URL")
     gateway_token = settings.openclaw_gateway_token or os.getenv("OPENCLAW_GATEWAY_TOKEN")
+
+    logger.info(f"Gateway URL: {gateway_url}")
+    logger.info(f"Token present: {bool(gateway_token)}")
     
     if gateway_url and gateway_token:
         # Use OpenClaw gateway (connects to Aria!)
@@ -123,8 +128,7 @@ async def startup():
                 "Keep responses concise and conversational — a few sentences "
                 "at most unless the topic genuinely needs depth. "
                 "No markdown, bullet points, code blocks, or special formatting."
-            ),
-        )
+            ),)
     else:
         # Fallback to direct OpenAI
         logger.info(f"Connecting to backend: {settings.backend_type}")

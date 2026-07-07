@@ -30,34 +30,40 @@ class ChatterboxTTS:
     
     def _load_model(self):
         """Load the TTS model."""
-        # Try ElevenLabs first (cloud, high quality)
-        elevenlabs_key = os.environ.get("ELEVENLABS_API_KEY")
-        if elevenlabs_key:
-            try:
-                from elevenlabs import ElevenLabs
-                self._elevenlabs_client = ElevenLabs(api_key=elevenlabs_key)
-                self._backend = "elevenlabs"
-                logger.info("✅ ElevenLabs TTS ready")
-                return
-            except ImportError:
-                logger.warning("ElevenLabs SDK not installed, trying pip install...")
+        tts_engine = os.environ.get("OPENCLAW_TTS_MODEL", "chatterbox").lower()
+        
+        # ElevenLabs (cloud, only if explicitly requested)
+        if tts_engine == "elevenlabs":
+            elevenlabs_key = os.environ.get("ELEVENLABS_API_KEY")
+            if elevenlabs_key:
                 try:
-                    import subprocess
-                    subprocess.check_call(["pip", "install", "elevenlabs", "-q"])
                     from elevenlabs import ElevenLabs
                     self._elevenlabs_client = ElevenLabs(api_key=elevenlabs_key)
                     self._backend = "elevenlabs"
-                    logger.info("✅ ElevenLabs TTS ready (auto-installed)")
+                    logger.info("✅ ElevenLabs TTS ready")
                     return
                 except Exception as e:
-                    logger.warning(f"ElevenLabs auto-install failed: {e}")
-            except Exception as e:
-                logger.warning(f"ElevenLabs failed: {e}")
+                    logger.warning(f"ElevenLabs failed: {e}")
+            logger.warning("ElevenLabs requested but not available, falling back")
         
-        # Try Chatterbox (self-hosted)
+        # Chatterbox Turbo (350M — fast, real-time on GPU)
+        if tts_engine in ("chatterbox", "chatterbox-turbo", "turbo"):
+            try:
+                from chatterbox.tts_turbo import ChatterboxTurboTTS
+                logger.info("Loading Chatterbox Turbo (350M)...")
+                self.model = ChatterboxTurboTTS.from_pretrained(device=self._get_device())
+                self._backend = "chatterbox"
+                logger.info("✅ Chatterbox Turbo loaded")
+                return
+            except ImportError:
+                logger.warning("chatterbox.tts_turbo not installed")
+            except Exception as e:
+                logger.warning(f"Chatterbox Turbo failed: {e}")
+        
+        # Chatterbox full (500M fallback)
         try:
             from chatterbox.tts import ChatterboxTTS as CBModel
-            logger.info("Loading Chatterbox TTS...")
+            logger.info("Loading Chatterbox (500M)...")
             self.model = CBModel.from_pretrained(device=self._get_device())
             self._backend = "chatterbox"
             logger.info("✅ Chatterbox loaded")
@@ -67,21 +73,8 @@ class ChatterboxTTS:
         except Exception as e:
             logger.warning(f"Chatterbox failed: {e}")
         
-        # Try XTTS
-        try:
-            from TTS.api import TTS
-            logger.info("Loading Coqui XTTS...")
-            self.model = TTS("tts_models/multilingual/multi-dataset/xtts_v2")
-            self._backend = "xtts"
-            logger.info("✅ XTTS loaded")
-            return
-        except ImportError:
-            logger.warning("Coqui TTS not installed")
-        except Exception as e:
-            logger.warning(f"XTTS failed: {e}")
-        
         # Mock mode
-        logger.warning("⚠️ No TTS backend - using mock mode (silence)")
+        logger.warning("⚠️ No TTS backend available - using mock mode (silence)")
         self._backend = "mock"
     
     def _get_device(self) -> str:
@@ -153,7 +146,10 @@ class ChatterboxTTS:
                 audio = self.model.generate(text, audio_prompt=self.voice_sample)
             else:
                 audio = self.model.generate(text)
-            return audio.cpu().numpy().astype(np.float32)
+            audio = audio.cpu().numpy().astype(np.float32)
+            if audio.ndim > 1:
+                audio = audio.squeeze(0)
+            return audio
         
         elif self._backend == "xtts":
             if self.voice_sample:

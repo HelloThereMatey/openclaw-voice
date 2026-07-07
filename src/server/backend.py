@@ -30,24 +30,29 @@ class AIBackend:
         self.conversation_history: List[Dict] = []
         self._client = None
         self._setup_client()
-    
+
     def _setup_client(self):
         """Set up the API client."""
         if self.backend_type == "openai":
+            if not self.api_key:
+                logger.error(
+                    "No API key provided. Either:\n"
+                    "  1. Set OPENCLAW_GATEWAY_TOKEN in .env (for Gateway mode)\n"
+                    "  2. Set OPENAI_API_KEY in .env (for direct OpenAI mode)"
+                )
+                return  # Don't crash — let server start, fail gracefully on requests
             try:
                 from openai import AsyncOpenAI
                 self._client = AsyncOpenAI(
                     api_key=self.api_key,
                     base_url=self.url if self.url != "https://api.openai.com/v1" else None,
+                    default_headers={"x-openclaw-session-key": "agent:voice:chats",
+                                      "x-openclaw-agent-id": "voice"}
                 )
-                logger.info(f"✅ OpenAI client ready (model: {self.model})")
+
+                logger.info(f"✅ Backend client ready (model: {self.model}, url: {self.url})")
             except ImportError:
                 logger.error("openai package not installed")
-        elif self.backend_type == "openclaw":
-            # OpenClaw gateway uses OpenAI-compatible API
-            logger.info("OpenClaw gateway backend")
-        else:
-            logger.warning(f"Unknown backend type: {self.backend_type}")
     
     async def chat(self, user_message: str) -> str:
         """
@@ -59,11 +64,11 @@ class AIBackend:
         Returns:
             AI response text
         """
+
         if self.backend_type == "openai" and self._client:
             return await self._chat_openai(user_message)
         else:
-            # Fallback echo response
-            return f"I heard you say: {user_message}"
+            return f"I heard you say: {user_message}"  # ← echo fallback
     
     async def chat_stream(self, user_message: str) -> AsyncGenerator[str, None]:
         """
@@ -129,6 +134,10 @@ class AIBackend:
         
         full_response = ""
         
+        # Add before the create() call
+        logger.info(f"Request model={self.model}, url={self.url}")
+        logger.info(f"Default headers: {self._client.default_headers}")
+
         try:
             stream = await self._client.chat.completions.create(
                 model=self.model,
@@ -136,6 +145,7 @@ class AIBackend:
                 max_tokens=500,
                 temperature=0.7,
                 stream=True,
+                extra_headers={"x-openclaw-agent-id": "voice"}
             )
             
             async for chunk in stream:

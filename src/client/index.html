@@ -453,13 +453,9 @@
                     bytes[i] = binaryString.charCodeAt(i);
                 }
                 
-                // Convert to Int16 then Float32
-                const int16 = new Int16Array(bytes.buffer);
-                const float32 = new Float32Array(int16.length);
-                for (let i = 0; i < int16.length; i++) {
-                    float32[i] = int16[i] / 32768.0;
-                }
-                
+                // Replace the Int16 conversion with:
+                const float32 = new Float32Array(bytes.buffer);
+
                 // Create audio buffer and play
                 const audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate });
                 const buffer = audioCtx.createBuffer(1, float32.length, sampleRate);
